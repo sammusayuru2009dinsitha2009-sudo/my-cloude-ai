@@ -9,7 +9,6 @@ from firebase_admin import credentials, firestore
 
 st.set_page_config(page_title="Antigravity AI Studio", page_icon="✦", layout="wide")
 
-# Google Gemini / Antigravity Dark UI + Golden Rotating Glowing Orbs CSS
 st.markdown("""
 <style>
     .stApp { background-color: #131314; color: #e3e3e3; font-family: 'Segoe UI', sans-serif; }
@@ -76,7 +75,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 1. Firebase Cloud Database සම්බන්ධ කිරීම
 if not firebase_admin._apps:
     cred = credentials.Certificate(dict(st.secrets["firebase"]))
     firebase_admin.initialize_app(cred)
@@ -85,7 +83,6 @@ db = firestore.client()
 GEMINI_KEY = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 OPENROUTER_KEY = st.secrets.get("OPENROUTER_API_KEY", os.environ.get("OPENROUTER_API_KEY", ""))
 
-# 2. All-in-One AI මොඩල
 AI_MODELS = {
     "⚡ Boron (Gemini 2.5 Flash)": {"provider": "gemini", "model": "gemini-2.5-flash", "thinking": 0, "cost": 1},
     "🧠 Neon (Gemini 2.5 Pro)": {"provider": "gemini", "model": "gemini-2.5-pro", "thinking": 8192, "cost": 5},
@@ -123,7 +120,6 @@ def load_threads(email):
     docs = db.collection("users").document(email.strip().lower()).collection("threads").limit(10).stream()
     return {doc.id: doc.to_dict() for doc in docs}
 
-# Session States
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())[:8]
 if "messages" not in st.session_state:
@@ -131,7 +127,6 @@ if "messages" not in st.session_state:
 if "thread_title" not in st.session_state:
     st.session_state.thread_title = "New Thread"
 
-# Left Sidebar (Gemini Style)
 with st.sidebar:
     st.markdown("### ✦ Antigravity AI")
     
@@ -167,7 +162,6 @@ with st.sidebar:
         model_info = AI_MODELS[selected_name]
         st.caption(f"වැය වන Credits: **{model_info['cost']}**")
 
-# Main Chat Area (Center)
 if len(st.session_state.messages) == 0:
     st.markdown('<div style="margin-top: 60px;"></div>', unsafe_allow_html=True)
     st.markdown('<p class="hero-title">Hello, 3D Creator</p>', unsafe_allow_html=True)
@@ -187,7 +181,10 @@ else:
         with st.chat_message(msg["role"], avatar="✦" if msg["role"] == "assistant" else "👤"):
             st.markdown(msg["content"])
             if msg["role"] == "assistant" and "```" in msg["content"]:
-                code_part = msg["content"].split("```gdscript")[-1].split("```")[0] if "```gdscript" in msg["content"] else msg["content"].split("```")[1].split("```")[0]
+                if "```gdscript" in msg["content"]:
+                    code_part = msg["content"].split("```gdscript")[1].split("```")[0]
+                else:
+                    code_part = msg["content"].split("```")[1].split("```")[0]
                 st.download_button("⬇️ Download .gd Script", data=code_part.strip(), file_name=f"script_{idx}.gd", key=f"dl_{idx}")
 
 user_input = st.chat_input("Ask anything...")
@@ -237,3 +234,6 @@ if prompt:
                 reply = res.text
             else:
                 or_client = OpenAI(base_url="https://openrouter.ai", api_key=OPENROUTER_KEY)
+                res = or_client.chat.completions.create(
+                    model=model_info["model"],
+                    messages=[

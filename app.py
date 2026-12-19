@@ -83,9 +83,16 @@ db = firestore.client()
 GEMINI_KEY = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
 OPENROUTER_KEY = st.secrets.get("OPENROUTER_API_KEY", os.environ.get("OPENROUTER_API_KEY", ""))
 
+# NOTE: OpenRouter model id strings (e.g. "openai/gpt-4-turbo", "x-ai/grok-2-1212",
+# "anthropic/claude-3-opus") can change as providers update their catalog — check
+# https://openrouter.ai/models if any of these start returning a "model not found" error.
 AI_MODELS = {
     "⚡ Boron (Gemini 2.5 Flash)": {"provider": "gemini", "model": "gemini-2.5-flash", "thinking": 0, "cost": 1},
     "🧠 Neon (Gemini 2.5 Pro)": {"provider": "gemini", "model": "gemini-2.5-pro", "thinking": 8192, "cost": 5},
+    "💧 Hydrogen (GPT-4 Turbo)": {"provider": "openrouter", "model": "openai/gpt-4-turbo", "cost": 7},
+    "🛸 Antigravity (GPT-4o)": {"provider": "openrouter", "model": "openai/gpt-4o", "cost": 6},
+    "🌌 Helium (Grok 2)": {"provider": "openrouter", "model": "x-ai/grok-2-1212", "cost": 6},
+    "👑 Carbon (Claude Opus)": {"provider": "openrouter", "model": "anthropic/claude-3-opus", "cost": 8},
     "💻 Claude 3.5 Sonnet": {"provider": "openrouter", "model": "anthropic/claude-3.5-sonnet", "cost": 6},
     "🚀 DeepSeek R1 (Free)": {"provider": "openrouter", "model": "deepseek/deepseek-r1:free", "cost": 1},
     "🦙 Llama 3.3 70B (Free)": {"provider": "openrouter", "model": "meta-llama/llama-3.3-70b-instruct:free", "cost": 1},
@@ -129,7 +136,7 @@ if "thread_title" not in st.session_state:
 
 with st.sidebar:
     st.markdown("### ✦ Antigravity AI")
-    
+
     if st.button("✏️  New thread"):
         st.session_state.thread_id = str(uuid.uuid4())[:8]
         st.session_state.messages = []
@@ -193,7 +200,7 @@ prompt = quick_prompt if quick_prompt else user_input
 if prompt:
     current_credits = get_or_create_user(user_email)
     cost = model_info["cost"]
-    
+
     if current_credits < cost:
         st.error(f"⚠️ ප්‍රමාණවත් Credits නොමැත! අවශ්‍යයි: {cost}")
         st.stop()
@@ -219,6 +226,7 @@ if prompt:
         </div>
         """, unsafe_allow_html=True)
 
+        reply = None
         try:
             system_msg = AGENT_MODES[selected_agent]
             if model_info["provider"] == "gemini":
@@ -233,5 +241,40 @@ if prompt:
                 )
                 reply = res.text
             else:
-                or_client = OpenAI(base_url="https://openrouter.ai", api_key=OPENROUTER_KEY)
+                # NOTE: base_url fixed to include /api/v1 — OpenRouter's chat
+                # completions endpoint lives at https://openrouter.ai/api/v1
+                or_client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=OPENROUTER_KEY)
                 chat_msgs = [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}]
+                or_res = or_client.chat.completions.create(
+                    model=model_info["model"],
+                    messages=chat_msgs,
+                )
+                reply = or_res.choices[0].message.content
+
+        except Exception as e:
+            reply = f"⚠️ දෝෂයක් ඇති විය (Error): {e}"
+
+        finally:
+            loader_placeholder.empty()
+
+        st.markdown(reply)
+        if "```" in reply:
+            if "```gdscript" in reply:
+                code_part = reply.split("```gdscript")[1].split("```")[0]
+            else:
+                code_part = reply.split("```")[1].split("```")[0]
+            st.download_button(
+                "⬇️ Download .gd Script",
+                data=code_part.strip(),
+                file_name=f"script_{len(st.session_state.messages)}.gd",
+                key=f"dl_new_{len(st.session_state.messages)}",
+            )
+
+    st.session_state.messages.append({"role": "assistant", "content": reply})
+
+    new_credits = current_credits - cost
+    update_credits(user_email, new_credits)
+
+    save_thread(user_email, st.session_state.thread_id, st.session_state.thread_title, st.session_state.messages)
+
+    st.rerun()

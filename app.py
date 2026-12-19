@@ -234,6 +234,4 @@ if prompt:
                 reply = res.text
             else:
                 or_client = OpenAI(base_url="https://openrouter.ai", api_key=OPENROUTER_KEY)
-                res = or_client.chat.completions.create(
-                    model=model_info["model"],
-                    messages=[
+                chat_msgs = [{"role": "system", "content": system_msg}, {"role": "user", "content": prompt}]

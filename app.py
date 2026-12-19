@@ -8,10 +8,10 @@ from firebase_admin import credentials, firestore
 
 st.set_page_config(page_title="3D Game Dev Cloud AI", page_icon="🎮", layout="wide")
 
-   if not firebase_admin._apps:
-   cred = credentials.Certificate(dict(st.secrets["firebase"]))
-   firebase_admin.initialize_app(cred)
-   db = firestore.client()
+if not firebase_admin._apps:
+    cred = credentials.Certificate(dict(st.secrets["firebase"]))
+    firebase_admin.initialize_app(cred)
+db = firestore.client()
 
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 OPENROUTER_KEY = os.environ.get("OPENROUTER_API_KEY", "")

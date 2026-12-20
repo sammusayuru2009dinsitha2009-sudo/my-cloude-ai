@@ -1,221 +1,331 @@
-import os
-import uuid
-import streamlit as st
-from google import genai
-from google.genai import types
-from openai import OpenAI
-import firebase_admin
-from firebase_admin import credentials, firestore
-
-st.set_page_config(page_title="Antigravity AI Studio", page_icon="✦", layout="wide")
-
-st.markdown("""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ELEMENT // AI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:search" content="A neon-themed AI chat page with three selectable model personas named Neon, Boron and Carbon. The user types a question and gets an AI-generated answer styled like a glowing terminal. Resembles a sci-fi command console or cyberpunk chatbot UI.">
 <style>
-    .stApp { background-color: #131314; color: #e3e3e3; font-family: 'Segoe UI', sans-serif; }
-    [data-testid="stSidebar"] { background-color: #1e1f20; border-right: 1px solid #2d2f31; }
-    .stButton > button {
-        background-color: #282a2c; color: #e3e3e3; border: 1px solid #3c4043;
-        border-radius: 20px; padding: 6px 16px; width: 100%; text-align: left;
-    }
-    .stButton > button:hover { background-color: #333537; border-color: #ffd700; }
-    .hero-title {
-        font-size: 2.4rem; font-weight: 600;
-        background: linear-gradient(90deg, #ffd700, #ffb700, #9b72cb);
-        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-        margin-bottom: 0.2rem;
-    }
-    .stChatInputContainer { border-radius: 28px !important; background-color: #1e1f20 !important; }
-
-    /* Golden Rotating Glowing Orbs Loader */
-    .gold-loader-box {
-        display: flex; align-items: center; gap: 18px; padding: 14px 20px;
-        background: rgba(255, 215, 0, 0.05); border: 1px solid rgba(255, 215, 0, 0.25);
-        border-radius: 16px; margin: 10px 0;
-    }
-    .gold-orbit { position: relative; width: 44px; height: 44px; animation: spinGold 1.4s linear infinite; }
-    .gold-orb {
-        position: absolute; width: 12px; height: 12px; border-radius: 50%;
-        background: radial-gradient(circle at 30% 30%, #fffbe6, #ffd700 55%, #b8860b);
-        box-shadow: 0 0 10px #ffd700, 0 0 20px #ffaa00, 0 0 30px rgba(255, 215, 0, 0.6);
-        animation: pulseGlow 1.4s ease-in-out infinite alternate;
-    }
-    .orb-1 { top: 0; left: 16px; }
-    .orb-2 { top: 16px; right: 0; animation-delay: 0.35s; }
-    .orb-3 { bottom: 0; left: 16px; animation-delay: 0.7s; }
-    .orb-4 { top: 16px; left: 0; animation-delay: 1.05s; }
-
-    @keyframes spinGold { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-    @keyframes pulseGlow {
-        0% { transform: scale(0.85); filter: brightness(0.9); }
-        100% { transform: scale(1.2); filter: brightness(1.4); }
-    }
-    .gold-loader-text {
-        color: #ffd700; font-weight: 500; font-size: 15px;
-        letter-spacing: 0.4px; text-shadow: 0 0 8px rgba(255, 215, 0, 0.4);
-    }
+:root{
+  --bg:#06060a; --panel:#0c0d16; --text:#e8f6ff; --muted:#7d8aa3;
+  --neon:#39ff9e; --boron:#ff3df0; --carbon:#38c6ff; --hydrean:#ffd23f; --border:#1c2236;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#06060a; --panel:#0c0d16; --text:#e8f6ff; --muted:#7d8aa3; --border:#1c2236;
+  }
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:'Courier New',ui-monospace,monospace;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  display:flex; flex-direction:column;
+}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg);}
+header{
+  padding:18px 20px 14px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+}
+h1{font-size:15px; letter-spacing:3px; margin:0; font-weight:700;}
+h1 span{color:var(--neon); text-shadow:0 0 8px var(--neon);}
+.model-badge{
+  font-size:10px; letter-spacing:1.5px; text-transform:uppercase; padding:6px 12px;
+  border-radius:20px; border:1px solid var(--accent, var(--neon)); color:var(--accent, var(--neon));
+}
+main{flex:1; overflow-y:auto; padding:18px 16px 10px; display:flex; flex-direction:column; gap:14px;}
+.msg{max-width:88%; padding:12px 14px; border-radius:10px; line-height:1.5; font-size:14px; white-space:pre-wrap;}
+.msg.user{align-self:flex-end; background:var(--panel); border:1px solid var(--border);}
+.msg.ai{align-self:flex-start; background:var(--panel); border:1px solid var(--accent, var(--neon)); box-shadow:0 0 10px -4px var(--accent, var(--neon));}
+.tag{font-size:10px; letter-spacing:2px; opacity:.6; margin-bottom:5px; display:block;}
+.empty{margin:auto; text-align:center; color:var(--muted); font-size:12px; letter-spacing:1px;}
+form{
+  display:flex; gap:10px; padding:14px 16px; border-top:1px solid var(--border); background:var(--bg);
+}
+input[type=text]{
+  flex:1; background:var(--panel); border:1px solid var(--border); color:var(--text);
+  padding:12px 14px; border-radius:8px; font-family:inherit; font-size:14px; outline:none;
+}
+input[type=text]:focus{border-color:var(--accent, var(--neon));}
+button{
+  background:var(--accent, var(--neon)); color:#06060a; border:none; padding:0 20px;
+  border-radius:8px; font-weight:700; letter-spacing:1px; cursor:pointer; font-family:inherit;
+}
+button:disabled{opacity:.5; cursor:default;}
+.dot{display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin-right:3px; animation:pulse 1s infinite;}
+@keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+.attach-wrap{position:relative;}
+.plus-btn{background:var(--panel); border:1px solid var(--border); color:var(--text); width:42px; height:42px; border-radius:8px; font-size:20px; line-height:1; cursor:pointer; flex:0 0 auto;}
+.plus-btn:hover{border-color:var(--accent, var(--neon));}
+.attach-menu{position:absolute; bottom:50px; left:0; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:6px; display:flex; flex-direction:column; gap:4px; min-width:150px; box-shadow:0 4px 20px rgba(0,0,0,.5); z-index:20;}
+.attach-menu.hidden{display:none;}
+.attach-menu button{background:transparent; border:none; color:var(--text); text-align:left; padding:9px 10px; border-radius:6px; cursor:pointer; font-family:inherit; font-size:13px;}
+.attach-menu button:hover{background:#15182a;}
+.attach-row{display:flex; gap:8px; padding:0 16px 8px; flex-wrap:wrap;}
+.chip{display:flex; align-items:center; gap:6px; background:var(--panel); border:1px solid var(--border); border-radius:20px; padding:5px 10px; font-size:11px; color:var(--muted);}
+.chip button{background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0; line-height:1;}
+.chip img{width:20px; height:20px; object-fit:cover; border-radius:4px;}
+.model-panel{
+  position:absolute; bottom:50px; left:0; background:var(--panel); border:1px solid var(--border);
+  border-radius:10px; padding:6px; min-width:210px; max-height:260px; overflow-y:auto;
+  box-shadow:0 4px 20px rgba(0,0,0,.5); z-index:20; display:flex; flex-direction:column; gap:2px;
+}
+.model-panel.hidden{display:none;}
+.model-panel .mopt{
+  background:transparent; border:none; text-align:left; padding:8px 10px; border-radius:6px;
+  cursor:pointer; font-family:inherit; font-size:12.5px; display:flex; align-items:center; gap:8px; color:var(--text);
+}
+.model-panel .mopt:hover{background:#15182a;}
+.model-panel .mopt .sw{width:9px; height:9px; border-radius:50%; flex:0 0 auto;}
+.model-panel .mopt.active{background:#15182a; font-weight:700;}
 </style>
-""", unsafe_allow_html=True)
+</head>
+<body>
+<header>
+  <h1>ELEMENT<span>:: AI</span></h1>
+  <div class="model-badge" id="modelBadge">Gemini Helium</div>
+</header>
+<main id="main"><div class="empty">tap + to pick a model or attach a photo/video, then ask anything</div></main>
+<div id="attachRow" class="attach-row"></div>
+<form id="f">
+  <div class="attach-wrap">
+    <button type="button" id="plusBtn" class="plus-btn">+</button>
+    <div id="attachMenu" class="attach-menu hidden">
+      <button type="button" data-type="image">📷 Photo</button>
+      <button type="button" data-type="video">🎞️ Video</button>
+      <button type="button" id="modelMenuBtn">🤖 AI model</button>
+    </div>
+    <div id="modelPanel" class="model-panel hidden"></div>
+  </div>
+  <input id="inp" type="text" placeholder="type your question..." autocomplete="off">
+  <button id="send" type="submit">ASK</button>
+</form>
+<input type="file" id="fileImage" accept="image/*" hidden>
+<input type="file" id="fileVideo" accept="video/*" hidden>
+<script>
+const MODELS = [
+  { k:"neon",      label:"Gemini Neon (deep + search)", color:"#4285f4", tier:"complex" },
+  { k:"carbon",    label:"Gemini Carbon",     color:"#4285f4", tier:"complex" },
+  { k:"helium",    label:"Gemini Helium",     color:"#34a853", tier:"default" },
+  { k:"hydrogen",  label:"Gemini Hydrogen",   color:"#34a853", tier:"default" },
+  { k:"argon",     label:"Gemini Argon",      color:"#4285f4", tier:"complex" },
+  { k:"flash38",   label:"Gemini 3.8 Flash",  color:"#fbbc05", tier:"quick" },
+  { k:"flash37",   label:"Gemini 3.7 Flash",  color:"#fbbc05", tier:"quick" },
+  { k:"flash36",   label:"Gemini 3.6 Flash",  color:"#fbbc05", tier:"quick" },
+  { k:"pro31",     label:"Gemini 3.1 Pro",    color:"#4285f4", tier:"complex" },
+  { k:"turbo",     label:"Gemini Turbo",      color:"#fbbc05", tier:"quick" },
+  { k:"claude55",  label:"Claude 5.5",        color:"#d97757", tier:"default" },
+  { k:"sonnet55",  label:"Claude Sonnet 5.5", color:"#d97757", tier:"default" },
+  { k:"opus55",    label:"Claude Opus 5.5",   color:"#d97757", tier:"complex" },
+  { k:"orch",      label:"Orchestrator",      color:"#9b59b6", tier:"complex" },
+  { k:"comfort",   label:"Comfort",           color:"#ff8fb3", tier:"default" }
+];
+const ACCENTS = {}; const TIERS = {}; const LABELS = {};
+MODELS.forEach(m=>{ ACCENTS[m.k]=m.color; TIERS[m.k]=m.tier; LABELS[m.k]=m.label; });
+let current = "helium";
+let attachedImage = null;
+let attachedVideo = null;
+const main = document.getElementById("main");
+const form = document.getElementById("f");
+const inp = document.getElementById("inp");
+const sendBtn = document.getElementById("send");
 
-# 1. Firebase Fast Caching (එක පාරක් පමණක් සම්බන්ධ වේ - ඉතා වේගවත්)
-@st.cache_resource
-def init_firebase():
-    if not firebase_admin._apps:
-        cred = credentials.Certificate(dict(st.secrets["firebase"]))
-        firebase_admin.initialize_app(cred)
-    return firestore.client()
+const modelBadge = document.getElementById("modelBadge");
+function selectModel(k){
+  current = k;
+  document.documentElement.style.setProperty("--accent", ACCENTS[current]);
+  modelBadge.textContent = LABELS[current];
+  modelBadge.style.borderColor = ACCENTS[current];
+  modelBadge.style.color = ACCENTS[current];
+  document.querySelectorAll(".model-panel .mopt").forEach(b=>{
+    b.classList.toggle("active", b.dataset.k === current);
+  });
+}
+document.documentElement.style.setProperty("--accent", ACCENTS.helium);
 
-db = init_firebase()
-
-GEMINI_KEY = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
-OPENROUTER_KEY = st.secrets.get("OPENROUTER_API_KEY", os.environ.get("OPENROUTER_API_KEY", ""))
-
-AI_MODELS = {
-    "⚡ Boron (Gemini 2.5 Flash)": {"provider": "gemini", "model": "gemini-2.5-flash", "thinking": 0, "cost": 1},
-    "🧠 Neon (Gemini 2.5 Pro)": {"provider": "gemini", "model": "gemini-2.5-pro", "thinking": 8192, "cost": 5},
-    "💧 Hydrogen (GPT-4 Turbo)": {"provider": "openrouter", "model": "openai/gpt-4-turbo", "cost": 7},
-    "🛸 Antigravity (GPT-4o)": {"provider": "openrouter", "model": "openai/gpt-4o", "cost": 6},
-    "🌌 Helium (Grok 2)": {"provider": "openrouter", "model": "x-ai/grok-2-1212", "cost": 6},
-    "👑 Carbon (Claude Opus)": {"provider": "openrouter", "model": "anthropic/claude-3-opus", "cost": 8},
-    "💻 Claude 3.5 Sonnet": {"provider": "openrouter", "model": "anthropic/claude-3.5-sonnet", "cost": 6},
-    "🚀 DeepSeek R1 (Free)": {"provider": "openrouter", "model": "deepseek/deepseek-r1:free", "cost": 1},
-    "🦙 Llama 3.3 70B (Free)": {"provider": "openrouter", "model": "meta-llama/llama-3.3-70b-instruct:free", "cost": 1},
+function clearEmpty(){
+  const e = main.querySelector(".empty");
+  if(e) e.remove();
+}
+function addMsg(role, text, tagName){
+  clearEmpty();
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  if(role === "ai"){
+    div.style.setProperty("--accent", ACCENTS[current]);
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.style.color = ACCENTS[current];
+    tag.textContent = tagName;
+    div.appendChild(tag);
+  }
+  const body = document.createElement("span");
+  body.textContent = text;
+  div.appendChild(body);
+  main.appendChild(div);
+  main.scrollTop = main.scrollHeight;
+  return div;
 }
 
-AGENT_MODES = {
-    "🛸 Antigravity 3D Architect": "ඔබ Antigravity 3D Game Architect (Godot 4 / GDScript) කෙනෙකි. පිරිසිදු GDScript කේත, Scene Tree සැලසුම් සහ 4GB RAM වලට ගැළපෙන ප්‍රශස්ත විසඳුම් ලබා දෙන්න.",
-    "⚡ Fast Code Builder": "ඔබ Senior Godot 4 Developer කෙනෙකි. කෙලින්ම වැඩ කරන GDScript කේතය කෙටියෙන් ලබා දෙන්න.",
-    "🐛 Bug Fixer & Optimizer": "ඔබ Godot 4 Debugging විශේෂඥයෙකි. කේතයේ දෝෂ නිවැරදි කර 60 FPS වේගයට සකසන්න."
+let sampleFn = null;
+(async () => {
+  try { sampleFn = await claude.use("sample"); } catch(e) { sampleFn = null; }
+})();
+
+const plusBtn = document.getElementById("plusBtn");
+const attachMenu = document.getElementById("attachMenu");
+const fileImage = document.getElementById("fileImage");
+const fileVideo = document.getElementById("fileVideo");
+const attachRow = document.getElementById("attachRow");
+const modelMenuBtn = document.getElementById("modelMenuBtn");
+const modelPanel = document.getElementById("modelPanel");
+
+MODELS.forEach(m=>{
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "mopt"; b.dataset.k = m.k;
+  const sw = document.createElement("span");
+  sw.className = "sw"; sw.style.background = m.color;
+  const label = document.createElement("span");
+  label.textContent = m.label;
+  b.append(sw, label);
+  b.addEventListener("click", ()=>{
+    selectModel(m.k);
+    modelPanel.classList.add("hidden");
+  });
+  modelPanel.appendChild(b);
+});
+selectModel("helium");
+
+function closeMenus(){
+  attachMenu.classList.add("hidden");
+  modelPanel.classList.add("hidden");
+}
+plusBtn.addEventListener("click", (e)=>{
+  e.stopPropagation();
+  const wasHidden = attachMenu.classList.contains("hidden");
+  closeMenus();
+  if(wasHidden) attachMenu.classList.remove("hidden");
+});
+document.addEventListener("click", closeMenus);
+attachMenu.addEventListener("click", (e)=> e.stopPropagation());
+modelPanel.addEventListener("click", (e)=> e.stopPropagation());
+
+attachMenu.querySelectorAll("button[data-type]").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    attachMenu.classList.add("hidden");
+    if(b.dataset.type === "image") fileImage.click();
+    else fileVideo.click();
+  });
+});
+modelMenuBtn.addEventListener("click", ()=>{
+  attachMenu.classList.add("hidden");
+  modelPanel.classList.toggle("hidden");
+});
+
+fileImage.addEventListener("change", ()=>{
+  if(fileImage.files[0]){ attachedImage = fileImage.files[0]; renderChips(); }
+  fileImage.value = "";
+});
+fileVideo.addEventListener("change", ()=>{
+  if(fileVideo.files[0]){ attachedVideo = fileVideo.files[0]; renderChips(); }
+  fileVideo.value = "";
+});
+
+function renderChips(){
+  attachRow.innerHTML = "";
+  if(attachedImage){
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(attachedImage);
+    const label = document.createElement("span");
+    label.textContent = attachedImage.name;
+    const rm = document.createElement("button");
+    rm.type = "button"; rm.textContent = "✕";
+    rm.addEventListener("click", ()=>{ attachedImage = null; renderChips(); });
+    chip.append(img, label, rm);
+    attachRow.appendChild(chip);
+  }
+  if(attachedVideo){
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    const label = document.createElement("span");
+    label.textContent = "🎞️ " + attachedVideo.name;
+    const rm = document.createElement("button");
+    rm.type = "button"; rm.textContent = "✕";
+    rm.addEventListener("click", ()=>{ attachedVideo = null; renderChips(); });
+    chip.append(label, rm);
+    attachRow.appendChild(chip);
+  }
 }
 
-def sync_user_data(email):
-    email = email.strip().lower()
-    if st.session_state.get("loaded_email") == email:
-        return
-    try:
-        user_ref = db.collection("users").document(email)
-        doc = user_ref.get(timeout=5.0)
-        if doc.exists:
-            st.session_state.credits = doc.to_dict().get("credits", 0)
-        else:
-            user_ref.set({"email": email, "credits": 25}, timeout=5.0)
-            st.session_state.credits = 25
+form.addEventListener("submit", async (e)=>{
+  e.preventDefault();
+  const q = inp.value.trim();
+  const hasImage = !!attachedImage;
+  const hasVideo = !!attachedVideo;
+  if(!q && !hasImage && !hasVideo) return;
 
-        docs = user_ref.collection("threads").limit(8).stream(timeout=5.0)
-        st.session_state.saved_threads = {d.id: d.to_dict() for d in docs}
-        st.session_state.loaded_email = email
-    except Exception:
-        st.session_state.credits = 25
-        st.session_state.saved_threads = {}
-        st.session_state.loaded_email = email
+  let userLine = q;
+  if(hasImage) userLine += (userLine ? "\n" : "") + "📷 " + attachedImage.name;
+  if(hasVideo) userLine += (userLine ? "\n" : "") + "🎞️ " + attachedVideo.name;
+  addMsg("user", userLine || "(attachment)");
+  inp.value = "";
+  const sentImage = attachedImage, sentVideo = attachedVideo;
+  attachedImage = null; attachedVideo = null; renderChips();
+  sendBtn.disabled = true;
 
-def update_credits_db(email, new_credits):
-    st.session_state.credits = new_credits
-    try:
-        db.collection("users").document(email.strip().lower()).update({"credits": new_credits}, timeout=5.0)
-    except Exception:
-        pass
+  const thinkingDiv = addMsg("ai", "", LABELS[current]);
+  const bodySpan = thinkingDiv.querySelector("span:last-child");
+  bodySpan.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
 
-def save_thread_db(email, thread_id, title, messages):
-    st.session_state.saved_threads[thread_id] = {"title": title, "messages": messages}
-    try:
-        db.collection("users").document(email.strip().lower()).collection("threads").document(thread_id).set({
-            "title": title,
-            "messages": messages,
-            "updated_at": firestore.SERVER_TIMESTAMP
-        }, timeout=5.0)
-    except Exception:
-        pass
-
-if "thread_id" not in st.session_state:
-    st.session_state.thread_id = str(uuid.uuid4())[:8]
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "thread_title" not in st.session_state:
-    st.session_state.thread_title = "New Thread"
-if "credits" not in st.session_state:
-    st.session_state.credits = 25
-if "saved_threads" not in st.session_state:
-    st.session_state.saved_threads = {}
-
-with st.sidebar:
-    st.markdown("### ✦ Antigravity AI")
-
-    if st.button("✏️  New thread"):
-        st.session_state.thread_id = str(uuid.uuid4())[:8]
-        st.session_state.messages = []
-        st.session_state.thread_title = "New Thread"
-        st.rerun()
-
-    st.divider()
-    user_email = st.text_input("👤 Email ලිපිනය:", placeholder="ඔබේ Email එක ඇතුළත් කරන්න...")
-    if not user_email:
-        st.info("පටන් ගැනීමට Email එක දමා Enter ඔබන්න (Credits 25ක් නොමිලේ).")
-        st.stop()
-
-    sync_user_data(user_email)
-    st.metric("⚡ Cloud Credits", f"{st.session_state.credits}")
-
-    st.divider()
-    st.caption("Recent")
-    for tid, tdata in st.session_state.saved_threads.items():
-        if st.button(f"💬 {tdata.get('title', 'Chat')[:22]}...", key=tid):
-            st.session_state.thread_id = tid
-            st.session_state.messages = tdata.get("messages", [])
-            st.session_state.thread_title = tdata.get("title", "Chat")
-            st.rerun()
-
-    st.divider()
-    with st.expander("⚙️ Settings & AI Models", expanded=True):
-        selected_name = st.selectbox("AI Model:", list(AI_MODELS.keys()))
-        selected_agent = st.selectbox("Agent Mode:", list(AGENT_MODES.keys()))
-        model_info = AI_MODELS[selected_name]
-        st.caption(f"වැය වන Credits: **{model_info['cost']}**")
-
-if len(st.session_state.messages) == 0:
-    st.markdown('<div style="margin-top: 60px;"></div>', unsafe_allow_html=True)
-    st.markdown('<p class="hero-title">Hello, 3D Creator</p>', unsafe_allow_html=True)
-    st.markdown("#### අද අපි මොන වගේ 3D Game පද්ධතියක්ද හදන්නේ?")
-    st.write("")
-    c1, c2, c3 = st.columns(3)
-    quick_prompt = None
-    if c1.button("🏃 3D Player Controller"):
-        quick_prompt = "Godot 4 CharacterBody3D සඳහා Camera අනුව හැරෙන 3D Player movement සහ Jump GDScript කේතය දෙන්න."
-    if c2.button("🚗 3D Vehicle Physics"):
-        quick_prompt = "Godot 4 VehicleBody3D සඳහා සම්පූර්ණ 3D Car driving සහ brake GDScript කේතය දෙන්න."
-    if c3.button("👾 Enemy AI Navigation"):
-        quick_prompt = "Godot 4 NavigationAgent3D පාවිච්චි කරලා Player පස්සෙන් එන Enemy AI කේතය දෙන්න."
-else:
-    quick_prompt = None
-    for idx, msg in enumerate(st.session_state.messages):
-        with st.chat_message(msg["role"], avatar="✦" if msg["role"] == "assistant" else "👤"):
-            st.markdown(msg["content"])
-            if msg["role"] == "assistant" and "```" in msg["content"]:
-                if "```gdscript" in msg["content"]:
-                    code_part = msg["content"].split("```gdscript")[1].split("```")[0]
-                else:
-                    code_part = msg["content"].split("```")[1].split("```")[0]
-                st.download_button("⬇️ Download .gd Script", data=code_part.strip(), file_name=f"script_{idx}.gd", key=f"dl_{idx}")
-
-user_input = st.chat_input("Ask anything...")
-prompt = quick_prompt if quick_prompt else user_input
-
-if prompt:
-    cost = model_info["cost"]
-    if st.session_state.credits < cost:
-        st.error(f"⚠️ ප්‍රමාණවත් Credits නොමැත! අවශ්‍යයි: {cost}")
-        st.stop()
-
-    if len(st.session_state.messages) == 0:
-        st.session_state.thread_title = prompt[:28]
-
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user", avatar="👤"):
-        st.markdown(prompt)
-
-    with st.chat_message("assistant", avatar="✦"):
-        loader_placeholder = st.empty()
-        loader_placeholder.markdown(f"""
-        <div class="gold-loader-box">
-            <div class="gold-orbit">
-                <div class="gold-orb orb-1"></div>
-                <div class="gold-orb orb-2"></div>
+  try{
+    if(!sampleFn){
+      bodySpan.textContent = "[ offline — this feature isn't available in your current view ]";
+    } else {
+      let prompt = q || "Describe this.";
+      if(sentVideo) prompt += "\n\n(a video file named \"" + sentVideo.name + "\" was attached, but video can't be viewed here — answer based on the text and filename only)";
+      if(current === "comfort") prompt = "Respond warmly and kindly, like a supportive friend — validate how the person might be feeling and keep an encouraging tone. Still be honest: if something they said is actually wrong or risky, say so gently rather than pretending it's right.\n\nMessage: " + prompt;
+      const opts = {
+        modelTier: TIERS[current],
+        onText: ({text}) => { bodySpan.textContent = text; main.scrollTop = main.scrollHeight; }
+      };
+      if(sentImage) opts.images = [sentImage];
+      if(current === "neon") opts.webSearch = true;
+      const res = await sampleFn(prompt, opts);
+      bodySpan.textContent = res.text || "[ no response ]";
+      if(res.sources && res.sources.length){
+        const srcWrap = document.createElement("div");
+        srcWrap.style.marginTop = "8px";
+        srcWrap.style.fontSize = "11px";
+        srcWrap.style.opacity = "0.75";
+        res.sources.forEach(s=>{
+          const a = document.createElement("a");
+          a.href = s.url; a.target = "_blank"; a.rel = "noopener";
+          a.textContent = s.title || s.url;
+          a.style.color = "var(--accent)";
+          a.style.display = "block";
+          srcWrap.appendChild(a);
+        });
+        thinkingDiv.appendChild(srcWrap);
+      }
+    }
+  } catch(err){
+    if(err && err.code === "not_granted"){
+      bodySpan.textContent = "[ access denied — permission not granted ]";
+    } else if(err && err.code === "rate_limited"){
+      bodySpan.textContent = "[ rate limited — try again in a moment ]";
+    } else {
+      bodySpan.textContent = "[ error — couldn't get a response ]";
+    }
+  } finally {
+    sendBtn.disabled = false;
+    main.scrollTop = main.scrollHeight;
+  }
+});
+</script>
+</body>
+</html>
